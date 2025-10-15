@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Jogo P2P Básico com PeerJS</title>
+    <title>Mini-Jogo P2P de Coordenadas com PeerJS</title>
     <script src="https://unpkg.com/peerjs@1.5.2/dist/peerjs.min.js"></script>
     <style>
         body {
@@ -13,52 +13,83 @@
             color: #333;
         }
         #container {
-            max-width: 600px;
+            max-width: 900px; /* Aumentado para caber o jogo */
             margin: 0 auto;
             background: #fff;
             padding: 20px;
-            box-shadow: 0 0 10px rgba(0, 0, 0, 0.1);
+            box-shadow: 0 0 15px rgba(0, 0, 0, 0.2);
             border-radius: 8px;
+            display: flex;
+            flex-direction: column;
+            gap: 20px;
         }
-        h1 {
+        h1, h2 {
             color: #0056b3;
             text-align: center;
         }
-        #peer-info, #connection-form, #game-area {
-            margin-top: 15px;
+        #peer-info, #connection-form {
             padding: 10px;
             border: 1px solid #ccc;
             border-radius: 4px;
         }
-        button, input[type="text"] {
-            padding: 10px;
-            margin: 5px 0;
-            border-radius: 4px;
+        #game-interface {
+            display: flex;
+            gap: 20px;
+        }
+        /* --- ESTILOS DO JOGO --- */
+        #game-area-wrapper {
+            flex: 2; /* Ocupa mais espaço */
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+        }
+        #game-board {
+            width: 400px;
+            height: 400px;
+            border: 5px solid #007bff;
+            background-color: #e0f7fa;
+            position: relative;
+            cursor: crosshair;
+            margin-top: 10px;
+        }
+        .hit-marker {
+            position: absolute;
+            width: 20px;
+            height: 20px;
+            border-radius: 50%;
+            background-color: red;
+            transform: translate(-50%, -50%); /* Centraliza o marcador */
+            box-shadow: 0 0 5px rgba(0, 0, 0, 0.5);
+            transition: all 0.1s ease-out;
+        }
+        .hit-marker.other {
+            background-color: green;
+        }
+        /* --- ESTILOS DO CHAT --- */
+        #chat-area {
+            flex: 1; /* Ocupa menos espaço */
             border: 1px solid #ddd;
-        }
-        button {
-            background-color: #007bff;
-            color: white;
-            cursor: pointer;
-            border: none;
-        }
-        button:hover {
-            background-color: #0056b3;
+            padding: 10px;
+            border-radius: 4px;
         }
         #messages {
-            height: 150px;
+            height: 250px;
             overflow-y: scroll;
             border: 1px solid #eee;
             padding: 5px;
-            margin-top: 10px;
+            margin-bottom: 10px;
             background-color: #f9f9f9;
         }
+        /* Estilos de botões e inputs (mantidos) */
+        button, input[type="text"] { padding: 8px; margin: 5px 0; border-radius: 4px; border: 1px solid #ddd; }
+        button { background-color: #007bff; color: white; cursor: pointer; border: none; }
+        button:hover { background-color: #0056b3; }
     </style>
 </head>
 <body>
 
     <div id="container">
-        <h1>Jogo P2P Básico (Chat de Teste)</h1>
+        <h1>Mini-Jogo P2P de Coordenadas (WebRTC Teste)</h1>
 
         <div id="peer-info">
             <p>Seu ID: <span id="my-id">Carregando...</span></p>
@@ -71,135 +102,175 @@
             <button onclick="connectToPeer()">Conectar</button>
         </div>
 
-        <div id="game-area" style="display:none;">
-            <h2>Área de Jogo/Chat</h2>
-            <div id="messages"></div>
-            <input type="text" id="message-input" placeholder="Digite sua mensagem...">
-            <button onclick="sendMessage()">Enviar Mensagem</button>
+        <div id="game-interface" style="display:none;">
+            <div id="game-area-wrapper">
+                <h2>Clique na Área para Enviar Coordenadas</h2>
+                <div id="game-board">
+                    </div>
+                <p>Marcadores Vermelhos: Seus Cliques | Marcadores Verdes: Cliques do Amigo</p>
+            </div>
+            
+            <div id="chat-area">
+                <h2>Chat (Comunicação)</h2>
+                <div id="messages"></div>
+                <input type="text" id="message-input" placeholder="Digite sua mensagem...">
+                <button onclick="sendMessage()">Enviar</button>
+            </div>
         </div>
     </div>
 
     <script>
-        // --- Configuração e Conexão PeerJS ---
+        // --- Variáveis Globais ---
         let peer = null;
         let conn = null;
 
-        // Inicializa o Peer
-        // O servidor de sinalização padrão do PeerJS é usado.
-        peer = new Peer({
-             // Você pode especificar um servidor customizado ou deixar o default (na maioria das vezes funciona bem)
-             // host: 'seu.servidor.peerjs.aqui', 
-             // port: 443, 
-             // path: '/myapp' 
-        });
-
-        // Evento de sucesso na abertura da conexão (recebe o ID gerado)
+        // --- Configuração PeerJS (Mesma do Original) ---
+        peer = new Peer({});
         peer.on('open', (id) => {
             document.getElementById('my-id').textContent = id;
             document.getElementById('status').textContent = 'Status: Pronto. Aguardando conexão.';
-            console.log('Meu Peer ID é: ' + id);
         });
-
-        // Evento de erro
         peer.on('error', (err) => {
             console.error('Erro no PeerJS:', err);
             document.getElementById('status').textContent = 'Status: Erro! Verifique o console.';
         });
-
-        // Evento para quando outro peer TENTAR se conectar a você (Abre a conexão DataConnection)
         peer.on('connection', (newConn) => {
-            console.log('Alguém se conectou!');
-            conn = newConn; // Armazena a conexão
+            conn = newConn; 
             setupConnectionEvents();
         });
 
-
-        // --- Funções de Conexão ---
-
         function connectToPeer() {
             const targetId = document.getElementById('target-id').value;
-            if (!targetId || targetId === peer.id) {
-                alert('Por favor, insira um ID de amigo válido e diferente do seu.');
-                return;
-            }
+            if (!targetId || targetId === peer.id) return;
 
-            console.log('Tentando conectar a: ' + targetId);
             document.getElementById('status').textContent = `Status: Conectando a ${targetId}...`;
-
-            // Abre a conexão DataConnection (Você está iniciando a conexão)
             conn = peer.connect(targetId);
             setupConnectionEvents();
         }
 
         function setupConnectionEvents() {
-            // Evento disparado quando a conexão P2P está de fato aberta e pronta para dados
             conn.on('open', () => {
-                console.log('Conexão P2P estabelecida!');
                 document.getElementById('status').textContent = `Status: Conectado a ${conn.peer}!`;
-                document.getElementById('game-area').style.display = 'block';
+                document.getElementById('game-interface').style.display = 'flex';
                 document.getElementById('connection-form').style.display = 'none';
-                
-                // Envio de teste (ex: primeiro movimento)
-                conn.send({ type: 'STATUS', message: 'Olá! Conexão estabelecida.' });
+                // Avisa o amigo que a conexão foi estabelecida
+                conn.send({ type: 'STATUS', message: 'Conexão P2P estabelecida! Vamos jogar.' });
             });
 
-            // Evento para receber dados
             conn.on('data', (data) => {
-                console.log('Dados recebidos:', data);
                 handleReceivedData(data);
             });
 
-            // Evento de fechamento
             conn.on('close', () => {
-                console.log('Conexão P2P fechada.');
                 document.getElementById('status').textContent = 'Status: Desconectado.';
-                document.getElementById('game-area').style.display = 'none';
+                document.getElementById('game-interface').style.display = 'none';
                 document.getElementById('connection-form').style.display = 'block';
             });
 
-            // Evento de erro na conexão
-             conn.on('error', (err) => {
+            conn.on('error', (err) => {
                 console.error('Erro na Conexão:', err);
                 document.getElementById('status').textContent = 'Status: Erro na conexão!';
             });
         }
 
-        // --- Funções de Jogo/Troca de Dados ---
+        // --- Lógica do Jogo de Coordenadas ---
+        
+        const gameBoard = document.getElementById('game-board');
+
+        // Adiciona o listener de clique no tabuleiro
+        gameBoard.addEventListener('click', (event) => {
+            if (!conn || !conn.open) {
+                alert('Você precisa estar conectado para jogar!');
+                return;
+            }
+
+            // 1. Calcular Coordenadas Relativas
+            const rect = gameBoard.getBoundingClientRect();
+            // Coordenada X relativa ao tabuleiro (0 a 400)
+            const x = event.clientX - rect.left; 
+            // Coordenada Y relativa ao tabuleiro (0 a 400)
+            const y = event.clientY - rect.top;
+
+            // 2. Enviar a Ação (Coordenadas)
+            sendGameMove(x, y);
+
+            // 3. Desenhar o Marcador Localmente (Você)
+            drawMarker(x, y, 'self');
+        });
+
+        function sendGameMove(x, y) {
+            const dataToSend = {
+                type: 'GAME_MOVE',
+                // Envia as coordenadas para o outro jogador
+                coords: { x: x, y: y }
+            };
+            conn.send(dataToSend);
+            console.log(`Enviando movimento: (${x}, ${y})`);
+        }
+
+        function drawMarker(x, y, type) {
+            const marker = document.createElement('div');
+            marker.className = 'hit-marker';
+            
+            if (type === 'other') {
+                marker.classList.add('other');
+            }
+
+            // Define a posição baseada nas coordenadas relativas (em pixels)
+            marker.style.left = `${x}px`;
+            marker.style.top = `${y}px`;
+
+            gameBoard.appendChild(marker);
+
+            // Efeito visual: remove o marcador após um tempo
+            setTimeout(() => {
+                gameBoard.removeChild(marker);
+            }, 3000); // O marcador some após 3 segundos
+        }
+
+
+        // --- Funções de Troca de Dados (Atualizadas) ---
+
+        function handleReceivedData(data) {
+            if (data && data.type) {
+                switch (data.type) {
+                    case 'CHAT_MESSAGE':
+                        // Lógica de chat mantida
+                        appendMessage(`Amigo (${data.sender}): ${data.text}`, 'other');
+                        break;
+                    case 'STATUS':
+                        appendMessage(`[STATUS]: ${data.message}`, 'system');
+                        break;
+                    case 'GAME_MOVE':
+                        // NOVO: Lógica para movimento de jogo recebido
+                        if (data.coords) {
+                            console.log(`Movimento recebido: (${data.coords.x}, ${data.coords.y})`);
+                            // Desenha o marcador do amigo na sua tela
+                            drawMarker(data.coords.x, data.coords.y, 'other');
+                            // Você pode adicionar lógica de pontuação aqui
+                        }
+                        break;
+                    default:
+                        console.warn('Tipo de dado desconhecido recebido:', data.type);
+                }
+            }
+        }
+        
+        // --- Funções do Chat (Mantidas) ---
 
         function sendMessage() {
             const input = document.getElementById('message-input');
             const message = input.value.trim();
 
             if (message && conn && conn.open) {
-                // Monta o objeto de dados (JSON) para enviar
                 const dataToSend = {
                     type: 'CHAT_MESSAGE',
                     text: message,
-                    sender: peer.id.substring(0, 4) // ID truncado para o chat
+                    sender: peer.id.substring(0, 4) 
                 };
-                
-                conn.send(dataToSend); // Envia o objeto
-                appendMessage(`Você: ${message}`, 'self'); // Mostra a sua mensagem
-                input.value = ''; // Limpa o input
-            }
-        }
-
-        function handleReceivedData(data) {
-            if (data && data.type) {
-                switch (data.type) {
-                    case 'CHAT_MESSAGE':
-                        appendMessage(`Amigo (${data.sender}): ${data.text}`, 'other');
-                        break;
-                    case 'STATUS':
-                        appendMessage(`[STATUS]: ${data.message}`, 'system');
-                        break;
-                    // TODO: Adicionar lógica para movimentos de jogo, por exemplo:
-                    // case 'GAME_MOVE':
-                    //    updateGame(data.x, data.y);
-                    //    break;
-                    default:
-                        console.warn('Tipo de dado desconhecido recebido:', data.type);
-                }
+                conn.send(dataToSend);
+                appendMessage(`Você: ${message}`, 'self'); 
+                input.value = '';
             }
         }
 
@@ -207,23 +278,17 @@
             const messagesDiv = document.getElementById('messages');
             const p = document.createElement('p');
             p.textContent = text;
-            
-            // Estilização simples (você pode melhorar isso no CSS)
             if (type === 'self') p.style.textAlign = 'right';
             if (type === 'system') p.style.color = 'gray';
-
             messagesDiv.appendChild(p);
-            // Rolagem automática para a última mensagem
             messagesDiv.scrollTop = messagesDiv.scrollHeight;
         }
 
-        // Adiciona um listener para enviar a mensagem com 'Enter'
         document.getElementById('message-input').addEventListener('keypress', function(e) {
             if (e.key === 'Enter') {
                 sendMessage();
             }
         });
-
     </script>
 </body>
 </html>
